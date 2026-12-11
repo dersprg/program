@@ -80,6 +80,7 @@
 </div>
 <script>
 const DRIVE_API_URL = "https://script.google.com/macros/s/AKfycbw2zs3j0qY8FHoey-ESsEmYa939OM1UIiQaHyMDHpdwfkCyA_Q-iJTIut3i1TR4O7rt/exec";
+const TARGET_PRG_FILE_ID = "1aW-1SFWdVekRhwl9mxsfTsVOA6Y0m1x0";
 const DEFAULT_HOURS_TXT = `1. Ders: 08:20 - 09:00\n2. Ders: 09:10 - 09:50\n3. Ders: 10:00 - 10:40\n4. Ders: 10:50 - 11:30\n5. Ders: 11:40 - 12:20\n6. Ders: 13:05 - 13:45\n7. Ders: 13:55 - 14:35\n8. Ders: 14:45 - 15:25`;
 const DAYS = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma"];
 let scheduleData = {}, lessonHours = [], selectedClass = "", pipWindow = null;
@@ -324,6 +325,9 @@ async function openFloatingBar() {
 async function autoLoadFiles() {
   initSelectedClass();
   const statusEl = document.getElementById("dataStatus");
+  const infoEl = document.getElementById("infoMsg");
+  infoEl.textContent = "";
+
   try {
     const resTxt = await fetch("saatler.txt?t=" + Date.now());
     if (resTxt.ok) parseHoursText(await resTxt.text()); else throw new Error();
@@ -332,14 +336,22 @@ async function autoLoadFiles() {
   if (DRIVE_API_URL) {
     statusEl.textContent = "⏳ Drive'dan çekiliyor..."; statusEl.style.color = "#38bdf8";
     try {
-      const data = await (await fetch(DRIVE_API_URL + "?t=" + Date.now())).json();
+      const apiUrl = `${DRIVE_API_URL}?fileId=${TARGET_PRG_FILE_ID}&t=${Date.now()}`;
+      const res = await fetch(apiUrl, { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
       if (data.saatler) parseHoursText(data.saatler);
       if (data.prgBase64) {
         parseWorkbook(base64ToArrayBuffer(data.prgBase64));
         statusEl.textContent = "✅ Google Drive güncel"; statusEl.style.color = "#22c55e";
         return;
+      } else {
+        throw new Error("Drive yanıtında Excel verisi yok");
       }
-    } catch (err) { console.warn("Drive çekme hatası:", err); }
+    } catch (err) {
+      console.warn("Drive çekme hatası:", err);
+      infoEl.textContent = "Drive bağlantısı uyarı verdi (" + err.message + ") — yedek kaynağa bakılıyor.";
+    }
   }
 
   try {
@@ -350,13 +362,16 @@ async function autoLoadFiles() {
   const savedProg = localStorage.getItem("akilli_tahta_program");
   if (savedProg) {
     scheduleData = JSON.parse(savedProg); populateClassDropdown();
-    statusEl.textContent = "💾 Hafızadaki program yüklendi"; statusEl.style.color = "#38bdf8";
+    statusEl.textContent = "💾 Hafızadaki eski program yüklendi"; statusEl.style.color = "#f59e0b";
   } else {
-    statusEl.textContent = "⚠️ Drive bağlantısı kurulamadı"; statusEl.style.color = "#f59e0b";
+    statusEl.textContent = "⚠️ Drive bağlantısı kurulamadı"; statusEl.style.color = "#ef4444";
   }
 }
 
-document.getElementById("syncDriveBtn").addEventListener("click", autoLoadFiles);
+document.getElementById("syncDriveBtn").addEventListener("click", () => {
+  localStorage.removeItem("akilli_tahta_program");
+  autoLoadFiles();
+});
 document.getElementById("classSelect").addEventListener("change", (e) => { selectedClass = e.target.value; localStorage.setItem("akilli_tahta_sinif", selectedClass); updateUI(); });
 document.getElementById("pipBtn").addEventListener("click", openFloatingBar);
 document.getElementById("toggleScheduleBtn").addEventListener("click", () => { const c = document.getElementById("scheduleContainer"); c.style.display = c.style.display === "none" ? "block" : "none"; updateUI(); });
